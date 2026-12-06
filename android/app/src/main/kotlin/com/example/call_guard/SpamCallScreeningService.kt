@@ -9,6 +9,16 @@ import android.telecom.CallScreeningService
  */
 class SpamCallScreeningService : CallScreeningService() {
     override fun onScreenCall(callDetails: Call.Details) {
+        // Chỉ chặn cuộc gọi ĐẾN. Cuộc gọi đi tới số 028 11 số (số cố định thật)
+        // phải được phép thực hiện bình thường.
+        if (callDetails.callDirection != Call.Details.DIRECTION_INCOMING) {
+            respondToCall(
+                callDetails,
+                CallScreeningService.CallResponse.Builder().build(),
+            )
+            return
+        }
+
         val raw = callDetails.handle?.schemeSpecificPart.orEmpty()
         val normalized = SpamRules.normalize(raw)
         val blocked = SpamRules.isBlocked(normalized, RuleStore.load(this))

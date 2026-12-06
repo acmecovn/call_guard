@@ -34,7 +34,7 @@ Bắt đầu bằng 028?  +  đúng 11 chữ số?  +  không nằm trong ngoạ
     └── Không → cho phép đổ chuông bình thường
 ```
 
-Toàn bộ xử lý nằm trong tiến trình hệ thống gọi service, **không cần foreground service**, không cần bật app thường trú.
+Toàn bộ xử lý nằm trong tiến trình hệ thống gọi service, **không cần foreground service**, không cần bật app thường trú. Cuộc gọi **đi** không bị ảnh hưởng — bạn vẫn gọi được số cố định 028 bình thường.
 
 ## Cấu trúc
 
