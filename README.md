@@ -77,6 +77,15 @@ Repo đã có sẵn `.github/workflows/build-apk.yml`. Chỉ cần push lên Git
 3. Vào tab **Actions** → workflow **Build APK** → tải artifact `call-guard-apk`.
 4. Cài `app-release.apk` trên điện thoại (bật "Cài từ nguồn không xác định").
 
+Có sẵn 2 script push ở `$HOME/downloads` (giống kiểu `push_update.sh` của chibi-mood):
+
+```bash
+bash ~/downloads/push_call_guard_new.sh   # lần đầu: tạo repo public rồi push
+bash ~/downloads/push_call_guard.sh       # các lần sau: chỉ push update
+```
+
+Cả hai nhập GitHub username, tên repo và PAT classic (quyền `repo`). Token chỉ dùng tạm cho lần push, sau đó script tự xoá khỏi cấu hình git.
+
 ## Cấp quyền lần đầu
 
 1. Mở app → bấm **Cấp quyền ngay**.
