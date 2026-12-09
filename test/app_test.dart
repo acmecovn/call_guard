@@ -1,3 +1,4 @@
+// ignore_for_file: deprecated_member_use
 import 'package:call_guard/call_guard_api.dart';
 import 'package:call_guard/main.dart';
 import 'package:flutter/material.dart';
@@ -102,6 +103,20 @@ void main() {
     // Đợi _load() (gọi method channel) hoàn thành và rebuild giao diện.
     await tester.pumpAndSettle();
   }
+
+  testWidgets('không lỗi MaterialLocalizations với locale vi_VN (máy thật)',
+      (tester) async {
+    tester.platformDispatcher.localeTestValue = const Locale('vi', 'VN');
+    addTearDown(
+      () => tester.platformDispatcher.clearLocaleTestValue(),
+    );
+    await pumpApp(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(AppBar), findsOneWidget);
+    expect(find.byType(RefreshIndicator), findsOneWidget);
+    expect(find.text('Đang bảo vệ'), findsOneWidget);
+  });
 
   testWidgets('hiển thị trạng thái bảo vệ và nhật ký', (tester) async {
     await pumpApp(tester);
