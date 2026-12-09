@@ -63,10 +63,10 @@ flutter build apk --release # tạo APK
 APK nằm ở:
 
 ```
-build/app/outputs/flutter-apk/app-release.apk
+build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-> Bản release hiện ký bằng khoá debug để cài thử. Khi phát hành thật, hãy tạo keystore và cấu hình `signingConfigs` trong `android/app/build.gradle.kts`.
+(Workflow hiện build APK debug; nếu muốn release, hãy thêm keystore và đổi lại `flutter build apk --release` trong workflow.)
 
 ## Build APK bằng GitHub Actions
 
