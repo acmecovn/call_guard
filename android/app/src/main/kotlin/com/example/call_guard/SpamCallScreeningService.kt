@@ -31,7 +31,7 @@ class SpamCallScreeningService : CallScreeningService() {
             // Các quy tắc có tiền tố khớp đầu số.
             val prefixMatches = enabledRules.filter { normalized.startsWith(it.prefix) }
 
-            if (prefixMatches.isNotEmpty) {
+            if (prefixMatches.size > 0) {
                 // Ưu tiên quy tắc có đủ độ dài và không nằm trong ngoại lệ.
                 matched = prefixMatches.firstOrNull { rule ->
                     normalized.length == rule.digits && rule.allowlist.contains(normalized) == false

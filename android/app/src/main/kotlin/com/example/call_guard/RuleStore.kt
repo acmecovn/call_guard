@@ -52,43 +52,40 @@ object RuleStore {
     /** Quy tắc đã sắp xếp: quy tắc bật lên trước, giữ thứ tự thêm của từng nhóm. */
     fun loadRules(context: Context): List<BlockRule> {
         val raw = prefs(context).getString(KEY_RULES)
-        return if (raw.isNullOrBlank()) {
-            defaultRules()
-        } else {
-            val result = ArrayList<BlockRule>()
-            try {
-                val array = JSONArray(raw)
-                for (index in 0 until array.length()) {
-                    val item = array.optJSONObject(index) ?: continue
-                    val id = item.optString("id")
-                    val label = item.optString("label")
-                    val enabled = item.optBoolean("enabled", true)
-                    val prefix = item.optString("prefix", "028")
-                    val digits = item.optInt("digits", 11).coerceIn(2, 15)
-                    val allow = mutableSetOf<String>()
-                    val allowArray = item.optJSONArray("allowlist")
-                    if (allowArray != null) {
-                        for (i in 0 until allowArray.length()) {
-                            val s = allowArray.optString(i)
-                            if (s.isNotBlank()) allow.add(s)
-                        }
+        if (raw == null || raw.isBlank()) return defaultRules()
+        val result = ArrayList<BlockRule>()
+        try {
+            val array = JSONArray(raw)
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                val label = item.optString("label")
+                val enabled = item.optBoolean("enabled", true)
+                val prefix = item.optString("prefix", "028")
+                val digits = item.optInt("digits", 11).coerceIn(2, 15)
+                val allow = mutableSetOf<String>()
+                val allowArray = item.optJSONArray("allowlist")
+                if (allowArray != null) {
+                    for (i in 0 until allowArray.length()) {
+                        val s = allowArray.optString(i)
+                        if (s.isNotBlank()) allow.add(s)
                     }
-                    result.add(
-                        BlockRule(
-                            id = if (id.isNotBlank()) id else index.toString(),
-                            label = if (label.isNotBlank()) label else prefix,
-                            enabled = enabled,
-                            prefix = prefix.filter { it in '0'..'9' }.take(6),
-                            digits = digits,
-                            allowlist = allow,
-                        ),
-                    )
                 }
-            } catch (_: Exception) {
-                return defaultRules()
+                result.add(
+                    BlockRule(
+                        id = if (id.isNotBlank()) id else index.toString(),
+                        label = if (label.isNotBlank()) label else prefix,
+                        enabled = enabled,
+                        prefix = prefix.filter { it in '0'..'9' }.take(6),
+                        digits = digits,
+                        allowlist = allow,
+                    ),
+                )
             }
-            if (result.isNotEmpty()) result else defaultRules()
+        } catch (_: Exception) {
+            return defaultRules()
         }
+        return if (result.isNotEmpty()) result else defaultRules()
     }
 
     private fun defaultRules(): List<BlockRule> = listOf(
@@ -129,10 +126,8 @@ object RuleStore {
 
     fun loadLog(context: Context): List<BlockedCall> {
         val raw = prefs(context).getString(KEY_LOG)
-        return if (raw.isNullOrBlank()) {
-            emptyList<BlockedCall>()
-        } else {
-            val result = ArrayList<BlockedCall>()
+        if (raw == null || raw.isBlank()) return emptyList<BlockedCall>()
+        val result = ArrayList<BlockedCall>()
             try {
                 val array = JSONArray(raw)
                 for (index in 0 until array.length()) {
