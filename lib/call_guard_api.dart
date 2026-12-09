@@ -13,6 +13,8 @@ class BlockedCall {
     required this.number,
     required this.normalized,
     required this.time,
+    this.rulePrefix,
+    this.ruleLabel,
   });
 
   factory BlockedCall.fromMap(Map<Object?, Object?> map) {
@@ -21,6 +23,8 @@ class BlockedCall {
       number: map['number'] as String? ?? '',
       normalized: map['normalized'] as String? ?? '',
       time: DateTime.fromMillisecondsSinceEpoch(millis),
+      rulePrefix: map['rulePrefix'] as String?,
+      ruleLabel: map['ruleLabel'] as String?,
     );
   }
 
@@ -30,6 +34,18 @@ class BlockedCall {
   /// Số sau khi bỏ khoảng trắng và quy đổi +84.
   final String normalized;
   final DateTime time;
+
+  /// Tiền tố của quy tắc đã chặn (nếu có).
+  final String? rulePrefix;
+
+  /// Nhãn của quy tắc đã chặn (nếu có).
+  final String? ruleLabel;
+
+  String get ruleDisplay {
+    if (ruleLabel != null && ruleLabel!.isNotEmpty) return ruleLabel!;
+    if (rulePrefix != null && rulePrefix!.isNotEmpty) return rulePrefix!;
+    return '-';
+  }
 }
 
 class GuardStatus {
@@ -39,7 +55,7 @@ class GuardStatus {
     required this.roleAvailable,
     required this.roleHeld,
     required this.callLogGranted,
-    required this.rule,
+    required this.rules,
     required this.log,
   });
 
@@ -50,7 +66,7 @@ class GuardStatus {
       roleAvailable: false,
       roleHeld: false,
       callLogGranted: false,
-      rule: BlockRule(),
+      rules: <BlockRule>[],
       log: <BlockedCall>[],
     );
   }
@@ -64,14 +80,20 @@ class GuardStatus {
         if (item is Map) log.add(BlockedCall.fromMap(item));
       }
     }
-    final rawRule = map['rule'];
+    final rawRules = map['rules'];
+    final rules = <BlockRule>[];
+    if (rawRules is List) {
+      for (final item in rawRules) {
+        if (item is Map) rules.add(BlockRule.fromMap(item));
+      }
+    }
     return GuardStatus(
       sdk: sdk,
       supported: sdk >= 24,
       roleAvailable: map['roleAvailable'] as bool? ?? false,
       roleHeld: map['roleHeld'] as bool? ?? false,
       callLogGranted: map['callLogGranted'] as bool? ?? false,
-      rule: rawRule is Map ? BlockRule.fromMap(rawRule) : const BlockRule(),
+      rules: rules,
       log: log,
     );
   }
@@ -81,13 +103,16 @@ class GuardStatus {
   final bool roleAvailable;
   final bool roleHeld;
   final bool callLogGranted;
-  final BlockRule rule;
+
+  /// Danh sách quy tắc chặn (đã sắp xếp ưu tiên).
+  final List<BlockRule> rules;
+
   final List<BlockedCall> log;
 
-  bool get active => supported && roleHeld && rule.enabled;
+  bool get active =>
+      supported && roleHeld && rules.any((r) => r.enabled);
 }
 
-/// Lớp gọi native, tự trả về trạng thái "không hỗ trợ" trên nền tảng khác.
 class CallGuardApi {
   bool get isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -116,9 +141,13 @@ class CallGuardApi {
     return result ?? false;
   }
 
-  Future<void> saveRule(BlockRule rule) async {
+  /// Lưu toàn bộ danh sách quy tắc (thay thế cũ).
+  Future<void> saveRules(List<BlockRule> rules) async {
     if (!isAndroid) return;
-    await callGuardChannel.invokeMethod<void>('saveRule', rule.toMap());
+    await callGuardChannel.invokeMethod<void>(
+      'saveRules',
+      rules.map((r) => r.toMap()).toList(),
+    );
   }
 
   Future<void> clearLog() async {

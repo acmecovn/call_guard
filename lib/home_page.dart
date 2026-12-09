@@ -1,6 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-
 import 'call_guard_api.dart';
 import 'rule_engine.dart';
 
@@ -104,18 +103,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _toggleRule(GuardStatus status, bool value) async {
+  Future<void> _saveRules(GuardStatus status, List<BlockRule> rules) async {
     await _run(() async {
-      await _api.saveRule(status.rule.copyWith(enabled: value));
+      await _api.saveRules(rules);
       await _load(silent: true);
     });
   }
 
-  Future<void> _editRule(GuardStatus status) async {
-    final prefixController = TextEditingController(text: status.rule.prefix);
-    final digitsController = TextEditingController(
-      text: '${status.rule.digits}',
+  Future<void> _toggleRule(GuardStatus status, BlockRule rule, bool value) async {
+    final rules = _replaceRule(
+      <BlockRule>[...status.rules],
+      rule.copyWith(enabled: value),
     );
+    await _saveRules(status, rules);
+  }
+
+  Future<void> _openRuleDialog({GuardStatus? status, BlockRule? existing}) async {
+    final isEdit = existing != null;
+    final rule = existing ?? _blankRule();
+    final labelController = TextEditingController(text: rule.label);
+    final prefixController = TextEditingController(text: rule.prefix);
+    final digitsController = TextEditingController(text: '${rule.digits}');
     String? error;
 
     final updated = await showDialog<BlockRule>(
@@ -124,19 +132,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Text('Chỉnh sửa quy tắc'),
+              title: Text(isEdit ? 'Sửa quy tắc' : 'Thêm quy tắc mới'),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   TextField(
-                    controller: prefixController,
+                    controller: labelController,
                     autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Tên quy tắc',
+                      helperText: 'Ví dụ: 028 TP.HCM, 027...',
+                      counterText: '',
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: prefixController,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     maxLength: 6,
                     decoration: const InputDecoration(
                       labelText: 'Tiền tố',
-                      helperText: 'Ví dụ: 028',
+                      helperText: 'Ví dụ: 028 hoặc 027',
                       counterText: '',
                     ),
                   ),
@@ -148,7 +165,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     maxLength: 2,
                     decoration: const InputDecoration(
                       labelText: 'Số chữ số',
-                      helperText: 'Số cần chặn: 11',
+                      helperText: '11 cho số cố định, 10 cho di động',
                       counterText: '',
                     ),
                   ),
@@ -174,13 +191,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ),
                 FilledButton(
                   onPressed: () {
+                    final label = labelController.text.trim();
                     final prefix = prefixController.text.trim();
                     final digits =
                         int.tryParse(digitsController.text.trim()) ?? 0;
+                    if (label.isEmpty) {
+                      setDialogState(() => error = 'Nhập tên quy tắc.');
+                      return;
+                    }
                     if (prefix.isEmpty) {
-                      setDialogState(
-                        () => error = 'Nhập tiền tố, ví dụ 028.',
-                      );
+                      setDialogState(() => error = 'Nhập tiền tố, ví dụ 028.');
                       return;
                     }
                     if (digits < 2 || digits > 15) {
@@ -189,9 +209,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       );
                       return;
                     }
-                    Navigator.of(
-                      dialogContext,
-                    ).pop(status.rule.copyWith(prefix: prefix, digits: digits));
+                    Navigator.of(dialogContext).pop(
+                      (existing ?? _blankRule()).copyWith(
+                        label: label,
+                        prefix: prefix,
+                        digits: digits,
+                      ),
+                    );
                   },
                   child: const Text('Lưu'),
                 ),
@@ -202,16 +226,55 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       },
     );
 
+    labelController.dispose();
     prefixController.dispose();
     digitsController.dispose();
     if (updated == null) return;
-    await _run(() async {
-      await _api.saveRule(updated);
-      await _load(silent: true);
-    });
+
+    var rules = <BlockRule>[...status?.rules ?? _status?.rules ?? const []];
+    if (isEdit) {
+      rules = _replaceRule(rules, updated);
+    } else {
+      rules.add(updated);
+    }
+    await _saveRules(_status ?? status!, rules);
   }
 
-  Future<void> _addException(GuardStatus status) async {
+  BlockRule _blankRule() {
+    final nextId = DateTime.now().millisecondsSinceEpoch.toString();
+    return BlockRule(id: nextId, label: '', prefix: '', digits: 11);
+  }
+
+  List<BlockRule> _replaceRule(List<BlockRule> rules, BlockRule updated) {
+    return rules.map((r) => r.id == updated.id ? updated : r).toList();
+  }
+
+  Future<void> _deleteRule(GuardStatus status, BlockRule rule) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Xoá quy tắc?'),
+          content: Text('Xoá "${rule.label}" (${rule.summary})?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Huỷ'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Xoá'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true) return;
+    final rules = <BlockRule>[...status.rules]..removeWhere((r) => r.id == rule.id);
+    await _saveRules(status, rules);
+  }
+
+  Future<void> _addException(GuardStatus status, BlockRule rule) async {
     final controller = TextEditingController();
     String? error;
 
@@ -221,7 +284,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Text('Thêm số ngoại lệ'),
+              title: Text('Thêm ngoại lệ cho "${rule.label}"'),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -276,23 +339,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
     controller.dispose();
     if (number == null) return;
-    final updated = status.rule.copyWith(
-      allowlist: <String>{...status.rule.allowlist, number},
+    final rules = _replaceRule(
+      <BlockRule>[...status.rules],
+      rule.copyWith(allowlist: <String>{...rule.allowlist, number}),
     );
-    await _run(() async {
-      await _api.saveRule(updated);
-      await _load(silent: true);
-    });
+    await _saveRules(status, rules);
   }
 
-  Future<void> _removeException(GuardStatus status, String number) async {
-    final updated = status.rule.copyWith(
-      allowlist: <String>{...status.rule.allowlist}..remove(number),
+  Future<void> _removeException(
+    GuardStatus status,
+    BlockRule rule,
+    String number,
+  ) async {
+    final rules = _replaceRule(
+      <BlockRule>[...status.rules],
+      rule.copyWith(allowlist: <String>{...rule.allowlist}..remove(number)),
     );
-    await _run(() async {
-      await _api.saveRule(updated);
-      await _load(silent: true);
-    });
+    await _saveRules(status, rules);
   }
 
   Future<void> _clearLog() async {
@@ -412,7 +475,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   !status.callLogGranted)
                 _callLogPanel(theme),
               const SizedBox(height: 16),
-              _rulePanel(theme, status),
+              _rulesPanel(theme, status),
               const SizedBox(height: 16),
               if (status.supported) _testPanel(theme, status),
               if (status.supported) const SizedBox(height: 16),
@@ -449,16 +512,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Widget _header(ThemeData theme, GuardStatus status) {
     final active = status.active;
+    final enabledCount = status.rules.where((r) => r.enabled).length;
+    final totalCount = status.rules.length;
     final color = active ? _safe : _warning;
     final title = active ? 'Đang bảo vệ' : 'Chưa bảo vệ';
     final subtitle = !status.supported
         ? 'Thiết bị không hỗ trợ chặn cuộc gọi.'
         : !status.roleHeld
         ? 'Cấp quyền chặn cuộc gọi để bắt đầu.'
-        : !status.rule.enabled
-        ? 'Tính năng chặn đang tắt.'
-        : 'Tự động chặn số ${status.rule.prefix} có '
-              '${status.rule.digits} chữ số.';
+        : totalCount == 0
+        ? 'Chưa có quy tắc nào. Thêm quy tắc chặn (ví dụ: 028, 11 số).'
+        : enabledCount == 0
+        ? 'Tất cả quy tắc đang tắt.'
+        : '$enabledCount/$totalCount quy tắc đang bật. '
+              'Cuộc gọi khớp quy tắc sẽ bị từ chối trước khi đổ chuông.';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -532,10 +599,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.admin_panel_settings_rounded,
-                color: _warning,
-              ),
+              const Icon(Icons.admin_panel_settings_rounded, color: _warning),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -622,9 +686,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _rulePanel(ThemeData theme, GuardStatus status) {
-    final rule = status.rule;
-    final exceptions = rule.allowlist.toList()..sort();
+  Widget _rulesPanel(ThemeData theme, GuardStatus status) {
+    final rules = status.rules;
 
     return _Panel(
       child: Column(
@@ -642,93 +705,58 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              Switch.adaptive(
-                value: rule.enabled,
-                onChanged: status.supported && !_busy
-                    ? (value) => _toggleRule(status, value)
+              OutlinedButton.icon(
+                onPressed: status.supported && !_busy
+                    ? () => _openRuleDialog(status: status)
                     : null,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Thêm quy tắc'),
               ),
             ],
           ),
           const SizedBox(height: 6),
           Text(
-            'Cuộc gọi đến bắt đầu bằng ${rule.prefix} và có đúng '
-            '${rule.digits} chữ số sẽ bị từ chối.',
+            'Mỗi quy tắc kiểm tra số điện thoại đến bắt đầu bằng tiền tố '
+            'và có đúng số chữ số quy định. Các quy tắc bật sẽ được áp dụng '
+            'từ trên xuống dưới.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _statTile(theme, 'Tiền tố', rule.prefix),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _statTile(theme, 'Độ dài', '${rule.digits} số'),
-              ),
-            ],
-          ),
           const SizedBox(height: 14),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              onPressed: status.supported && !_busy
-                  ? () => _editRule(status)
-                  : null,
-              icon: const Icon(Icons.tune_rounded, size: 18),
-              label: const Text('Chỉnh sửa quy tắc'),
-            ),
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Divider(),
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Số ngoại lệ (không chặn)',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: status.supported && !_busy
-                    ? () => _addException(status)
-                    : null,
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Thêm'),
-              ),
-            ],
-          ),
-          if (exceptions.isEmpty)
+          if (rules.isEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Chưa có số ngoại lệ. Thêm số cố định 028 thật nếu bạn '
-                'không muốn chặn nhầm.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: Column(
+                  children: [
+                    Icon(
+                      Icons.add_road_rounded,
+                      size: 34,
+                      color: theme.colorScheme.onSurfaceVariant.withValues(
+                        alpha: 0.6,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Chưa có quy tắc nào.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Thêm quy tắc đầu tiên, ví dụ: 028 / 11 chữ số.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             )
           else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final number in exceptions)
-                  InputChip(
-                    label: Text(number),
-                    onDeleted: status.supported && !_busy
-                        ? () => _removeException(status, number)
-                        : null,
-                  ),
-              ],
-            ),
+            ...rules.map((rule) => _ruleRow(theme, status, rule)),
           if (!status.supported)
             Padding(
               padding: const EdgeInsets.only(top: 10),
@@ -744,8 +772,157 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  Widget _ruleRow(ThemeData theme, GuardStatus status, BlockRule rule) {
+    final exceptions = rule.allowlist.toList()..sort();
+    final isEnabled = rule.enabled;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.3,
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          rule.label.isNotEmpty ? rule.label : rule.prefix,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isEnabled
+                                ? _safe.withValues(alpha: 0.15)
+                                : theme.colorScheme.onSurfaceVariant
+                                    .withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            isEnabled ? 'Bật' : 'Tắt',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: isEnabled ? _safe : _warning,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${rule.summary} · ${exceptions.length} ngoại lệ',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch.adaptive(
+                value: isEnabled,
+                onChanged: status.supported && !_busy
+                    ? (value) => _toggleRule(status, rule, value)
+                    : null,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              OutlinedButton.icon(
+                onPressed: status.supported && !_busy
+                    ? () => _openRuleDialog(status: status, existing: rule)
+                    : null,
+                icon: const Icon(Icons.edit_rounded, size: 18),
+                label: const Text('Sửa'),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: status.supported && !_busy
+                    ? () => _deleteRule(status, rule)
+                    : null,
+                icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                label: const Text('Xoá'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: theme.colorScheme.error,
+                ),
+              ),
+              const Spacer(),
+              if (exceptions.isNotEmpty)
+                Tooltip(
+                  message: 'Ngoại lệ: ${exceptions.join(', ')}',
+                  child: OutlinedButton.icon(
+                    onPressed: null,
+                    icon: const Icon(Icons.block_rounded, size: 18),
+                    label: const Text('Ngoại lệ'),
+                  ),
+                ),
+            ],
+          ),
+          if (exceptions.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final number in exceptions)
+                  InputChip(
+                    label: Text(number),
+                    onDeleted: status.supported && !_busy
+                        ? () => _removeException(status, rule, number)
+                        : null,
+                    deleteIcon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+                ActionChip(
+                  avatar: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Thêm ngoại lệ'),
+                  onPressed: status.supported && !_busy
+                      ? () => _addException(status, rule)
+                      : null,
+                ),
+              ],
+            ),
+          ] else
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: status.supported && !_busy
+                      ? () => _addException(status, rule)
+                      : null,
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Thêm số ngoại lệ'),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _testPanel(ThemeData theme, GuardStatus status) {
-    final check = evaluateNumber(_testNumber, status.rule);
+    final check = evaluateNumber(_testNumber, status.rules);
     final hasInput = check.normalized.isNotEmpty;
     final verdictColor = check.blocked ? _danger : _safe;
 
@@ -769,14 +946,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 6),
           Text(
-            'Kiểm tra trước xem một số có bị chặn hay không. '
-            'Kết quả chỉ mang tính mô phỏng, không gọi điện.',
+            'Kiểm tra xem một số có bị chặn bởi quy tắc nào hay không. '
+            'Kết quả chỉ mang tính mô phỏng.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 14),
           TextField(
+            key: const Key('callGuardTestField'),
             controller: _testController,
             keyboardType: TextInputType.phone,
             onChanged: (value) => setState(() => _testNumber = value),
@@ -810,6 +988,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 avatar: const Icon(Icons.check_rounded, size: 16),
                 label: const Text('0912 345 678'),
                 onPressed: () => _setTestNumber('0912345678'),
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.label_rounded, size: 16),
+                label: const Text('027 1234 5678'),
+                onPressed: () => _setTestNumber('02712345678'),
               ),
             ],
           ),
@@ -848,7 +1031,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          _reasonText(check, status.rule),
+                          _reasonText(check),
                           style: theme.textTheme.bodySmall,
                         ),
                         const SizedBox(height: 6),
@@ -872,22 +1055,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  String _reasonText(NumberCheck check, BlockRule rule) {
+  String _reasonText(NumberCheck check) {
     switch (check.reason) {
       case CheckReason.blocked:
-        return 'Khớp quy tắc: bắt đầu bằng ${rule.prefix} và đủ '
-            '${rule.digits} chữ số.';
+        final rule = check.matchedRule;
+        return 'Khớp quy tắc "${rule?.label ?? rule?.prefix ?? ''}" '
+            '(bắt đầu bằng ${rule?.prefix}, đủ ${rule?.digits} chữ số).';
       case CheckReason.disabled:
-        return 'Tính năng chặn đang tắt nên số này vẫn gọi vào được.';
+        return 'Tất cả quy tắc chặn đang tắt.';
       case CheckReason.allowlisted:
-        return 'Số này nằm trong danh sách ngoại lệ.';
+        return 'Số này nằm trong danh sách ngoại lệ của quy tắc khớp.';
       case CheckReason.wrongPrefix:
-        return 'Không bắt đầu bằng ${rule.prefix}.';
+        return 'Không khớp tiền tố của bất kỳ quy tắc nào.';
       case CheckReason.wrongLength:
-        return 'Số có ${check.digitCount} chữ số, quy tắc cần '
-            '${rule.digits} chữ số.';
+        return 'Khớp tiền tố nhưng số chữ số không phù hợp.';
       case CheckReason.empty:
         return '';
+      case CheckReason.noRules:
+        return 'Chưa có quy tắc nào.';
     }
   }
 
@@ -1006,12 +1191,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                primary,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      primary,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _danger.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      call.ruleDisplay,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: _danger,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 2),
               Text(
@@ -1052,10 +1262,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 6),
           Text(
-            'Số cố định thật của TP.HCM cũng có dạng 028 + 8 số (11 chữ số). '
-            'Nếu không muốn chặn nhầm, hãy thêm số đó vào danh sách ngoại lệ. '
-            'Ứng dụng dùng CallScreeningService của Android, không chạy nền '
-            'và không đọc nội dung cuộc gọi.',
+            'Số cố định thật (TP.HCM 028, các tỉnh 027...) cũng có dạng tiền tố '
+            '+ 8 số = 11 chữ số. Nếu không muốn chặn nhầm, hãy thêm số đó vào '
+            'ngoại lệ của quy tắc tương ứng. Ứng dụng dùng '
+            'CallScreeningService của Android, không chạy nền và không đọc '
+            'nội dung cuộc gọi. Cuộc gọi đi không bị ảnh hưởng.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               height: 1.4,
@@ -1074,37 +1285,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         borderRadius: BorderRadius.circular(10),
       ),
       child: Icon(icon, size: 18, color: theme.colorScheme.primary),
-    );
-  }
-
-  Widget _statTile(ThemeData theme, String label, String value) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.45,
-        ),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        children: [
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              letterSpacing: 0.6,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
     );
   }
 

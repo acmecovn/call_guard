@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'home_page.dart';
 
@@ -17,6 +17,7 @@ class CallGuardApp extends StatelessWidget {
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
       themeMode: ThemeMode.system,
+      supportedLocales: const [Locale('en'), Locale('vi')],
       home: const HomePage(),
     );
   }

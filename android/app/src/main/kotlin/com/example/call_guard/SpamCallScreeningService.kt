@@ -6,11 +6,11 @@ import android.telecom.CallScreeningService
 /**
  * Android gọi service này trước khi máy đổ chuông (khi app giữ vai trò
  * ROLE_CALL_SCREENING). Trả lời trong vòng 5 giây, nếu không hệ thống bỏ qua.
+ *
+ * Chỉ chặn cuộc gọi ĐẾN. Cuộc gọi đi không bị ảnh hưởng.
  */
 class SpamCallScreeningService : CallScreeningService() {
     override fun onScreenCall(callDetails: Call.Details) {
-        // Chỉ chặn cuộc gọi ĐẾN. Cuộc gọi đi tới số 028 11 số (số cố định thật)
-        // phải được phép thực hiện bình thường.
         if (callDetails.callDirection != Call.Details.DIRECTION_INCOMING) {
             respondToCall(
                 callDetails,
@@ -21,10 +21,34 @@ class SpamCallScreeningService : CallScreeningService() {
 
         val raw = callDetails.handle?.schemeSpecificPart.orEmpty()
         val normalized = SpamRules.normalize(raw)
-        val blocked = SpamRules.isBlocked(normalized, RuleStore.load(this))
+        val rules = RuleStore.loadRules(this)
 
-        if (blocked) {
-            RuleStore.appendLog(this, raw, normalized, System.currentTimeMillis())
+        var matched: BlockRule? = null
+        var blocked = false
+
+        if (normalized.isNotBlank()) {
+            val enabledRules = rules.filter { it.enabled }
+            // Các quy tắc có tiền tố khớp đầu số.
+            val prefixMatches = enabledRules.filter { normalized.startsWith(it.prefix) }
+
+            if (prefixMatches.isNotEmpty) {
+                // Ưu tiên quy tắc có đủ độ dài và không nằm trong ngoại lệ.
+                matched = prefixMatches.firstOrNull { rule ->
+                    normalized.length == rule.digits && rule.allowlist.contains(normalized) == false
+                }
+                blocked = matched != null
+            }
+        }
+
+        if (blocked && matched != null) {
+            RuleStore.appendLog(
+                this,
+                raw,
+                normalized,
+                System.currentTimeMillis(),
+                matched.prefix,
+                matched.label,
+            )
         }
 
         val response = CallScreeningService.CallResponse.Builder()

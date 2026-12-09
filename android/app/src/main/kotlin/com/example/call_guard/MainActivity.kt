@@ -29,7 +29,7 @@ class MainActivity : FlutterActivity() {
                     "load" -> result.success(buildState())
                     "requestScreeningRole" -> requestScreeningRole(result)
                     "requestCallLogPermission" -> requestCallLogPermission(result)
-                    "saveRule" -> saveRule(call.arguments, result)
+                    "saveRules" -> saveRules(call.arguments, result)
                     "clearLog" -> {
                         RuleStore.clearLog(this)
                         result.success(true)
@@ -57,7 +57,7 @@ class MainActivity : FlutterActivity() {
 
     private fun buildState(): HashMap<String, Any> {
         val manager = roleManager()
-        val rule = RuleStore.load(this)
+        val rules = RuleStore.loadRules(this)
         return hashMapOf(
             "sdk" to Build.VERSION.SDK_INT,
             "roleAvailable" to
@@ -65,12 +65,7 @@ class MainActivity : FlutterActivity() {
             "roleHeld" to
                 (manager?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true),
             "callLogGranted" to hasCallLogPermission(),
-            "rule" to hashMapOf(
-                "enabled" to rule.enabled,
-                "prefix" to rule.prefix,
-                "digits" to rule.digits,
-                "allowlist" to rule.allowlist.toList(),
-            ),
+            "rules" to rules.map { it.toMap() },
             "log" to RuleStore.loadLog(this).map { it.toMap() },
         )
     }
@@ -118,38 +113,49 @@ class MainActivity : FlutterActivity() {
         )
     }
 
-    private fun saveRule(arguments: Any?, result: MethodChannel.Result) {
-        val args = arguments as? Map<*, *>
+    private fun saveRules(arguments: Any?, result: MethodChannel.Result) {
+        val args = arguments as? List<*>
         if (args == null) {
-            result.error("bad_arguments", "Thiếu dữ liệu quy tắc.", null)
+            result.error("bad_arguments", "Thiếu danh sách quy tắc.", null)
             return
         }
-        val prefix = (args["prefix"] as? String)
-            .orEmpty()
-            .filter { it in '0'..'9' }
-            .take(6)
-        if (prefix.isEmpty()) {
-            result.error("bad_prefix", "Tiền tố phải là chữ số.", null)
-            return
+        val rules = mutableListOf<BlockRule>()
+        for (item in args) {
+            val map = item as? Map<*, *> ?: continue
+            val id = (map["id"] as? String)
+                .orEmpty()
+                .takeIf { it.isNotBlank() }
+                ?: System.currentTimeMillis().toString()
+            val label = (map["label"] as? String).orEmpty().takeIf { it.isNotBlank() }
+                ?: (map["prefix"] as? String).orEmpty()
+            val prefix = (map["prefix"] as? String)
+                .orEmpty()
+                .filter { it in '0'..'9' }
+                .take(6)
+            if (prefix.isEmpty()) {
+                result.error("bad_prefix", "Quy tắc $label thiếu tiền tố số.", null)
+                return
+            }
+            val digits = ((map["digits"] as? Number)?.toInt() ?: 11)
+                .coerceIn(2, 15)
+            val allowlist = (map["allowlist"] as? List<*>)
+                ?.filterIsInstance<String>()
+                ?.map { SpamRules.normalize(it) }
+                ?.filter { it.isNotEmpty() }
+                ?.toSet()
+                ?: emptySet()
+            rules.add(
+                BlockRule(
+                    id = id,
+                    label = label,
+                    enabled = map["enabled"] as? Boolean ?: true,
+                    prefix = prefix,
+                    digits = digits,
+                    allowlist = allowlist,
+                ),
+            )
         }
-        val digits = ((args["digits"] as? Number)?.toInt() ?: 11)
-            .coerceIn(2, 15)
-        val allowlist = (args["allowlist"] as? List<*>)
-            ?.filterIsInstance<String>()
-            ?.map { SpamRules.normalize(it) }
-            ?.filter { it.isNotEmpty() }
-            ?.toSet()
-            ?: emptySet()
-
-        RuleStore.save(
-            this,
-            BlockRule(
-                enabled = args["enabled"] as? Boolean ?: true,
-                prefix = prefix,
-                digits = digits,
-                allowlist = allowlist,
-            ),
-        )
+        RuleStore.save(this, rules)
         result.success(true)
     }
 
