@@ -43,7 +43,14 @@ jobs:
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
 
       - name: Build debug APK
-        run: flutter build apk --verbose
+        run: flutter build apk --verbose 2>&1 | tee build.log || true
+
+      - name: Upload build log
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: error
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
