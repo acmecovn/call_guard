@@ -1,8 +1,14 @@
 package com.example.call_guard
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
+
+private const val PREFS = "call_guard"
+private const val KEY_RULES = "rules"
+private const val KEY_LOG = "log"
+private const val MAX_LOG = 100
 
 /** Một quy tắc chặn duy nhất (ví dụ: "028, 11 chữ số"). */
 data class BlockRule(
@@ -41,12 +47,7 @@ data class BlockedCall(
 }
 
 object RuleStore {
-    private const val PREFS = "call_guard"
-    private const val KEY_RULES = "rules"
-    private const val KEY_LOG = "log"
-    private const val MAX_LOG = 100
-
-    private fun prefs(context: Context) =
+    private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** Quy tắc đã sắp xếp: quy tắc bật lên trước, giữ thứ tự thêm của từng nhóm. */
@@ -128,27 +129,26 @@ object RuleStore {
         val raw = prefs(context).getString(KEY_LOG)
         if (raw == null || raw.isBlank()) return emptyList<BlockedCall>()
         val result = ArrayList<BlockedCall>()
-            try {
-                val array = JSONArray(raw)
-                for (index in 0 until array.length()) {
-                    val item = array.optJSONObject(index) ?: continue
-                    result.add(
-                        BlockedCall(
-                            number = item.optString("number"),
-                            normalized = item.optString("normalized"),
-                            time = item.optLong("time"),
-                            rulePrefix = item.optString("rulePrefix", null)
-                                .takeIf { it.isNotBlank() },
-                            ruleLabel = item.optString("ruleLabel", null)
-                                .takeIf { it.isNotBlank() },
-                        ),
-                    )
-                }
-            } catch (_: Exception) {
-                // Dữ liệu hỏng thì coi như nhật ký rỗng.
+        try {
+            val array = JSONArray(raw)
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                result.add(
+                    BlockedCall(
+                        number = item.optString("number"),
+                        normalized = item.optString("normalized"),
+                        time = item.optLong("time"),
+                        rulePrefix = item.optString("rulePrefix", null)
+                            .takeIf { it.isNotBlank() },
+                        ruleLabel = item.optString("ruleLabel", null)
+                            .takeIf { it.isNotBlank() },
+                    ),
+                )
             }
-            result
+        } catch (_: Exception) {
+            // Dữ liệu hỏng thì coi như nhật ký rỗng.
         }
+        return result
     }
 
     @Synchronized
@@ -166,8 +166,9 @@ object RuleStore {
             BlockedCall(number, normalized, time, rulePrefix, ruleLabel),
         )
         val array = JSONArray()
-        for (entry in entries.take(MAX_LOG)) {
-            array.put(entry.toMap())
+        val limit = entries.size.coerceAtMost(MAX_LOG)
+        for (i in 0 until limit) {
+            array.put(entries[i].toMap())
         }
         prefs(context).edit().putString(KEY_LOG, array.toString()).apply()
     }
