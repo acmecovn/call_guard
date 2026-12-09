@@ -1,7 +1,7 @@
 import 'package:call_guard/call_guard_api.dart';
 import 'package:call_guard/main.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 Map<String, Object?> _ruleMap({
   String id = '1',
