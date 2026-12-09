@@ -30,14 +30,20 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Flutter doctor
+        run: flutter doctor -v
+
       - name: Analyze
         run: flutter analyze || echo "Analyze completed with warnings (non-fatal)"
 
       - name: Test
         run: flutter test
 
+      - name: Accept Android SDK licenses
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+
       - name: Build debug APK
-        run: flutter build apk
+        run: flutter build apk --verbose
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
