@@ -52,7 +52,7 @@ object RuleStore {
 
     /** Quy tắc đã sắp xếp: quy tắc bật lên trước, giữ thứ tự thêm của từng nhóm. */
     fun loadRules(context: Context): List<BlockRule> {
-        val raw = prefs(context).getString(KEY_RULES)
+        val raw = prefs(context).getString(KEY_RULES, null)
         if (raw == null || raw.isBlank()) return defaultRules()
         val result = ArrayList<BlockRule>()
         try {
@@ -126,7 +126,7 @@ object RuleStore {
     }
 
     fun loadLog(context: Context): List<BlockedCall> {
-        val raw = prefs(context).getString(KEY_LOG)
+        val raw = prefs(context).getString(KEY_LOG, null)
         if (raw == null || raw.isBlank()) return emptyList<BlockedCall>()
         val result = ArrayList<BlockedCall>()
         try {
