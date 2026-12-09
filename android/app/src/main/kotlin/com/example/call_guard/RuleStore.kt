@@ -13,7 +13,7 @@ data class BlockRule(
     val digits: Int = 11,
     val allowlist: Set<String> = emptySet(),
 ) {
-    fun toMap(): HashMap<String, Any> = hashMapOf(
+    fun toMap(): Map<String, Any?> = hashMapOf<String, Any?>(
         "id" to id,
         "label" to label,
         "enabled" to enabled,
@@ -31,7 +31,7 @@ data class BlockedCall(
     val rulePrefix: String? = null,
     val ruleLabel: String? = null,
 ) {
-    fun toMap(): HashMap<String, Any> = hashMapOf(
+    fun toMap(): Map<String, Any?> = hashMapOf<String, Any?>(
         "number" to number,
         "normalized" to normalized,
         "time" to time,
@@ -51,40 +51,44 @@ object RuleStore {
 
     /** Quy tắc đã sắp xếp: quy tắc bật lên trước, giữ thứ tự thêm của từng nhóm. */
     fun loadRules(context: Context): List<BlockRule> {
-        val raw = prefs(context).getString(KEY_RULES) ?: return defaultRules()
-        val result = ArrayList<BlockRule>()
-        try {
-            val array = JSONArray(raw)
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                val id = item.optString("id")
-                val label = item.optString("label")
-                val enabled = item.optBoolean("enabled", true)
-                val prefix = item.optString("prefix", "028")
-                val digits = item.optInt("digits", 11).coerceIn(2, 15)
-                val allow = mutableSetOf<String>()
-                val allowArray = item.optJSONArray("allowlist")
-                if (allowArray != null) {
-                    for (i in 0 until allowArray.length()) {
-                        val s = allowArray.optString(i)
-                        if (s.isNotBlank()) allow.add(s)
+        val raw = prefs(context).getString(KEY_RULES)
+        return if (raw.isNullOrBlank()) {
+            defaultRules()
+        } else {
+            val result = ArrayList<BlockRule>()
+            try {
+                val array = JSONArray(raw)
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val id = item.optString("id")
+                    val label = item.optString("label")
+                    val enabled = item.optBoolean("enabled", true)
+                    val prefix = item.optString("prefix", "028")
+                    val digits = item.optInt("digits", 11).coerceIn(2, 15)
+                    val allow = mutableSetOf<String>()
+                    val allowArray = item.optJSONArray("allowlist")
+                    if (allowArray != null) {
+                        for (i in 0 until allowArray.length()) {
+                            val s = allowArray.optString(i)
+                            if (s.isNotBlank()) allow.add(s)
+                        }
                     }
+                    result.add(
+                        BlockRule(
+                            id = if (id.isNotBlank()) id else index.toString(),
+                            label = if (label.isNotBlank()) label else prefix,
+                            enabled = enabled,
+                            prefix = prefix.filter { it in '0'..'9' }.take(6),
+                            digits = digits,
+                            allowlist = allow,
+                        ),
+                    )
                 }
-                result.add(
-                    BlockRule(
-                        id = if (id.isNotBlank()) id else index.toString(),
-                        label = if (label.isNotBlank()) label else prefix,
-                        enabled = enabled,
-                        prefix = prefix.filter { it in '0'..'9' }.take(6),
-                        digits = digits,
-                        allowlist = allow,
-                    ),
-                )
+            } catch (_: Exception) {
+                return defaultRules()
             }
-        } catch (_: Exception) {
-            return defaultRules()
+            if (result.isNotEmpty()) result else defaultRules()
         }
-        return if (result.isNotEmpty()) result else defaultRules()
     }
 
     private fun defaultRules(): List<BlockRule> = listOf(
@@ -124,28 +128,32 @@ object RuleStore {
     }
 
     fun loadLog(context: Context): List<BlockedCall> {
-        val raw = prefs(context).getString(KEY_LOG) ?: return emptyList()
-        val result = ArrayList<BlockedCall>()
-        try {
-            val array = JSONArray(raw)
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                result.add(
-                    BlockedCall(
-                        number = item.optString("number"),
-                        normalized = item.optString("normalized"),
-                        time = item.optLong("time"),
-                        rulePrefix = item.optString("rulePrefix", null)
-                            .takeIf { it.isNotBlank() },
-                        ruleLabel = item.optString("ruleLabel", null)
-                            .takeIf { it.isNotBlank() },
-                    ),
-                )
+        val raw = prefs(context).getString(KEY_LOG)
+        return if (raw.isNullOrBlank()) {
+            emptyList<BlockedCall>()
+        } else {
+            val result = ArrayList<BlockedCall>()
+            try {
+                val array = JSONArray(raw)
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    result.add(
+                        BlockedCall(
+                            number = item.optString("number"),
+                            normalized = item.optString("normalized"),
+                            time = item.optLong("time"),
+                            rulePrefix = item.optString("rulePrefix", null)
+                                .takeIf { it.isNotBlank() },
+                            ruleLabel = item.optString("ruleLabel", null)
+                                .takeIf { it.isNotBlank() },
+                        ),
+                    )
+                }
+            } catch (_: Exception) {
+                // Dữ liệu hỏng thì coi như nhật ký rỗng.
             }
-        } catch (_: Exception) {
-            // Dữ liệu hỏng thì coi như nhật ký rỗng.
+            result
         }
-        return result
     }
 
     @Synchronized

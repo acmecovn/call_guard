@@ -155,7 +155,7 @@ class MainActivity : FlutterActivity() {
                 ),
             )
         }
-        RuleStore.save(this, rules)
+        RuleStore.saveRules(this, rules)
         result.success(true)
     }
 
