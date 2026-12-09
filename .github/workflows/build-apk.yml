@@ -42,8 +42,8 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
 
-      - name: Build debug APK
-        run: flutter build apk --debug 2>&1 | tee build.log || true
+      - name: Build release APK
+        run: flutter build apk --release 2>&1 | tee build.log || true
 
       - name: Upload build log
         uses: actions/upload-artifact@v7
@@ -56,5 +56,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: call-guard-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error

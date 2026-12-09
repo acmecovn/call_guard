@@ -152,4 +152,58 @@ void main() {
 
     expect(find.text('KHÔNG CHẶN'), findsOneWidget);
   });
+
+  testWidgets('thêm quy tắc qua dialog không crash khi đóng dialog',
+      (tester) async {
+    await pumpApp(tester);
+
+    await tester.tap(find.text('Thêm quy tắc'));
+    await tester.pumpAndSettle();
+
+    final dialogFields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    expect(dialogFields, findsNWidgets(3));
+    await tester.enterText(dialogFields.at(0), '029 Test');
+    await tester.enterText(dialogFields.at(1), '029');
+    await tester.enterText(dialogFields.at(2), '11');
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Lưu'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('029 Test'), findsOneWidget);
+  });
+
+  testWidgets('thêm ngoại lệ qua dialog không crash khi đóng dialog',
+      (tester) async {
+    await pumpApp(tester);
+
+    await tester.tap(find.text('Thêm số ngoại lệ').first);
+    await tester.pumpAndSettle();
+
+    final dialogFields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    expect(dialogFields, findsOneWidget);
+    await tester.enterText(dialogFields, '02899999999');
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Thêm'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('02899999999'), findsOneWidget);
+  });
 }

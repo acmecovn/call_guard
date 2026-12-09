@@ -121,116 +121,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Future<void> _openRuleDialog({GuardStatus? status, BlockRule? existing}) async {
     final isEdit = existing != null;
-    final rule = existing ?? _blankRule();
-    final labelController = TextEditingController(text: rule.label);
-    final prefixController = TextEditingController(text: rule.prefix);
-    final digitsController = TextEditingController(text: '${rule.digits}');
-    String? error;
+    final initial = existing ?? _blankRule();
 
+    // Controller do _RuleDialog tự quản lý và dispose trong State.dispose(),
+    // tuyệt đối không dispose ở đây ngay sau await showDialog: dialog vẫn
+    // đang chạy animation đóng, TextField còn dùng controller sẽ crash.
     final updated = await showDialog<BlockRule>(
       context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: Text(isEdit ? 'Sửa quy tắc' : 'Thêm quy tắc mới'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: labelController,
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Tên quy tắc',
-                      helperText: 'Ví dụ: 028 TP.HCM, 027...',
-                      counterText: '',
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: prefixController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    maxLength: 6,
-                    decoration: const InputDecoration(
-                      labelText: 'Tiền tố',
-                      helperText: 'Ví dụ: 028 hoặc 027',
-                      counterText: '',
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: digitsController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    maxLength: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Số chữ số',
-                      helperText: '11 cho số cố định, 10 cho di động',
-                      counterText: '',
-                    ),
-                  ),
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          error!,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('Huỷ'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    final label = labelController.text.trim();
-                    final prefix = prefixController.text.trim();
-                    final digits =
-                        int.tryParse(digitsController.text.trim()) ?? 0;
-                    if (label.isEmpty) {
-                      setDialogState(() => error = 'Nhập tên quy tắc.');
-                      return;
-                    }
-                    if (prefix.isEmpty) {
-                      setDialogState(() => error = 'Nhập tiền tố, ví dụ 028.');
-                      return;
-                    }
-                    if (digits < 2 || digits > 15) {
-                      setDialogState(
-                        () => error = 'Số chữ số phải từ 2 đến 15.',
-                      );
-                      return;
-                    }
-                    Navigator.of(dialogContext).pop(
-                      (existing ?? _blankRule()).copyWith(
-                        label: label,
-                        prefix: prefix,
-                        digits: digits,
-                      ),
-                    );
-                  },
-                  child: const Text('Lưu'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (_) => _RuleDialog(initial: initial, isEdit: isEdit),
     );
-
-    labelController.dispose();
-    prefixController.dispose();
-    digitsController.dispose();
-    if (updated == null) return;
+    if (updated == null || !mounted) return;
 
     var rules = <BlockRule>[...status?.rules ?? _status?.rules ?? const []];
     if (isEdit) {
@@ -276,70 +176,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _addException(GuardStatus status, BlockRule rule) async {
-    final controller = TextEditingController();
-    String? error;
-
+    // Controller do _ExceptionDialog tự quản lý, xem lưu ý ở _openRuleDialog.
     final number = await showDialog<String>(
       context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: Text('Thêm ngoại lệ cho "${rule.label}"'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: controller,
-                    autofocus: true,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Số được phép gọi đến',
-                      helperText: 'Khớp đúng số sau khi bỏ khoảng trắng',
-                    ),
-                  ),
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          error!,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('Huỷ'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    final normalized = normalizePhoneNumber(controller.text);
-                    if (normalized.isEmpty) {
-                      setDialogState(
-                        () => error = 'Nhập số điện thoại hợp lệ.',
-                      );
-                      return;
-                    }
-                    Navigator.of(dialogContext).pop(normalized);
-                  },
-                  child: const Text('Thêm'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (_) => _ExceptionDialog(rule: rule),
     );
-
-    controller.dispose();
-    if (number == null) return;
+    if (number == null || !mounted) return;
     final rules = _replaceRule(
       <BlockRule>[...status.rules],
       rule.copyWith(allowlist: <String>{...rule.allowlist, number}),
@@ -1296,6 +1138,201 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final day = local.day.toString().padLeft(2, '0');
     final month = local.month.toString().padLeft(2, '0');
     return '$hour:$minute · $day/$month/${local.year}';
+  }
+}
+
+/// Dialog thêm/sửa quy tắc. Tự sở hữu TextEditingController và dispose
+/// trong State.dispose() — tức là sau khi cây widget đã unmount hẳn,
+/// tránh lỗi "used after being disposed" và assert _dependents.isEmpty.
+class _RuleDialog extends StatefulWidget {
+  const _RuleDialog({required this.initial, required this.isEdit});
+
+  final BlockRule initial;
+  final bool isEdit;
+
+  @override
+  State<_RuleDialog> createState() => _RuleDialogState();
+}
+
+class _RuleDialogState extends State<_RuleDialog> {
+  late final TextEditingController _labelController;
+  late final TextEditingController _prefixController;
+  late final TextEditingController _digitsController;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _labelController = TextEditingController(text: widget.initial.label);
+    _prefixController = TextEditingController(text: widget.initial.prefix);
+    _digitsController =
+        TextEditingController(text: '${widget.initial.digits}');
+  }
+
+  @override
+  void dispose() {
+    _labelController.dispose();
+    _prefixController.dispose();
+    _digitsController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final label = _labelController.text.trim();
+    final prefix = _prefixController.text.trim();
+    final digits = int.tryParse(_digitsController.text.trim()) ?? 0;
+    if (label.isEmpty) {
+      setState(() => _error = 'Nhập tên quy tắc.');
+      return;
+    }
+    if (prefix.isEmpty) {
+      setState(() => _error = 'Nhập tiền tố, ví dụ 028.');
+      return;
+    }
+    if (digits < 2 || digits > 15) {
+      setState(() => _error = 'Số chữ số phải từ 2 đến 15.');
+      return;
+    }
+    Navigator.of(context).pop(
+      widget.initial.copyWith(label: label, prefix: prefix, digits: digits),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.isEdit ? 'Sửa quy tắc' : 'Thêm quy tắc mới'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _labelController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Tên quy tắc',
+              helperText: 'Ví dụ: 028 TP.HCM, 027...',
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _prefixController,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            maxLength: 6,
+            decoration: const InputDecoration(
+              labelText: 'Tiền tố',
+              helperText: 'Ví dụ: 028 hoặc 027',
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _digitsController,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            maxLength: 2,
+            decoration: const InputDecoration(
+              labelText: 'Số chữ số',
+              helperText: '11 cho số cố định, 10 cho di động',
+              counterText: '',
+            ),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _error!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Huỷ'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Lưu')),
+      ],
+    );
+  }
+}
+
+/// Dialog thêm số ngoại lệ. Tự sở hữu TextEditingController, xem lưu ý
+/// ở [_RuleDialog].
+class _ExceptionDialog extends StatefulWidget {
+  const _ExceptionDialog({required this.rule});
+
+  final BlockRule rule;
+
+  @override
+  State<_ExceptionDialog> createState() => _ExceptionDialogState();
+}
+
+class _ExceptionDialogState extends State<_ExceptionDialog> {
+  final TextEditingController _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final normalized = normalizePhoneNumber(_controller.text);
+    if (normalized.isEmpty) {
+      setState(() => _error = 'Nhập số điện thoại hợp lệ.');
+      return;
+    }
+    Navigator.of(context).pop(normalized);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Thêm ngoại lệ cho "${widget.rule.label}"'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Số được phép gọi đến',
+              helperText: 'Khớp đúng số sau khi bỏ khoảng trắng',
+            ),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _error!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Huỷ'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Thêm')),
+      ],
+    );
   }
 }
 
