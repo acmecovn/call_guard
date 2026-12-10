@@ -87,6 +87,74 @@ void main() {
       expect(check.reason, CheckReason.allowlisted);
     });
 
+    test('đầu số whitelist 02873 được miễn chặn dù đủ 11 số', () {
+      final withWhitelist =
+          r028.copyWith(prefixAllowlist: {'02873', '028228'});
+      final check = evaluateNumber('02873123456', [withWhitelist]);
+      expect(check.blocked, isFalse);
+      expect(check.reason, CheckReason.whitelistedPrefix);
+      expect(check.whitelistPrefix, '02873');
+      expect(check.matchedRule?.id, '1');
+    });
+
+    test('đầu số whitelist 028228 được miễn chặn (cả dạng +84)', () {
+      final withWhitelist =
+          r028.copyWith(prefixAllowlist: {'02873', '028228'});
+      final check = evaluateNumber('+84 28 2281 2345', [withWhitelist]);
+      expect(check.normalized, '02822812345');
+      expect(check.blocked, isFalse);
+      expect(check.reason, CheckReason.whitelistedPrefix);
+      expect(check.whitelistPrefix, '028228');
+    });
+
+    test('số 028 ngoài vùng whitelist vẫn bị chặn', () {
+      final withWhitelist =
+          r028.copyWith(prefixAllowlist: {'02873', '028228'});
+      final check = evaluateNumber('02874123456', [withWhitelist]);
+      expect(check.blocked, isTrue);
+      expect(check.reason, CheckReason.blocked);
+      expect(check.whitelistPrefix, isNull);
+    });
+
+    test('whitelist chỉ áp dụng khi đủ độ dài của quy tắc', () {
+      final withWhitelist = r028.copyWith(prefixAllowlist: {'02873'});
+      final check = evaluateNumber('0287312345', [withWhitelist]);
+      expect(check.blocked, isFalse);
+      expect(check.reason, CheckReason.wrongLength);
+    });
+
+    test('whitelist thắng quy tắc chặn trùng tiền tố đứng trước', () {
+      final blockingFirst = BlockRule(
+        id: '9',
+        label: '028 chặn hết',
+        prefix: '028',
+        digits: 11,
+      );
+      final withWhitelist =
+          r028.copyWith(prefixAllowlist: {'02873'});
+      final check =
+          evaluateNumber('02873123456', [blockingFirst, withWhitelist]);
+      expect(check.blocked, isFalse);
+      expect(check.reason, CheckReason.whitelistedPrefix);
+    });
+
+    test('prefixAllowlist round-trip qua toMap/fromMap, thiếu trường = rỗng',
+        () {
+      final rule = r028.copyWith(prefixAllowlist: {'02873', '028228'});
+      final restored = BlockRule.fromMap(rule.toMap());
+      expect(restored.prefixAllowlist, {'02873', '028228'});
+
+      final legacy = <String, Object?>{
+        'id': '1',
+        'label': '028',
+        'enabled': true,
+        'prefix': '028',
+        'digits': 11,
+        'allowlist': <String>[],
+      };
+      expect(BlockRule.fromMap(legacy).prefixAllowlist, isEmpty);
+    });
+
     test('không chặn khi tất cả quy tắc bị tắt', () {
       final allOff = r028.copyWith(enabled: false);
       final check = evaluateNumber('02812345678', [allOff]);

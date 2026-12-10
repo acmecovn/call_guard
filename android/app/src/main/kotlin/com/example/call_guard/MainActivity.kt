@@ -144,6 +144,12 @@ class MainActivity : FlutterActivity() {
                 ?.filter { it.isNotEmpty() }
                 ?.toSet()
                 ?: emptySet()
+            val prefixAllowlist = (map["prefixAllowlist"] as? List<*>)
+                ?.filterIsInstance<String>()
+                ?.map { it.filter { c -> c in '0'..'9' }.take(11) }
+                ?.filter { it.isNotEmpty() }
+                ?.toSet()
+                ?: emptySet()
             rules.add(
                 BlockRule(
                     id = id,
@@ -152,6 +158,7 @@ class MainActivity : FlutterActivity() {
                     prefix = prefix,
                     digits = digits,
                     allowlist = allowlist,
+                    prefixAllowlist = prefixAllowlist,
                 ),
             )
         }

@@ -10,6 +10,9 @@ private const val KEY_RULES = "rules"
 private const val KEY_LOG = "log"
 private const val MAX_LOG = 100
 
+/** Đầu số cố định được miễn chặn mặc định cho quy tắc 028 (ví dụ nhà mạng). */
+private val DEFAULT_028_PREFIX_WHITELIST = setOf("02873", "028228")
+
 /** Một quy tắc chặn duy nhất (ví dụ: "028, 11 chữ số"). */
 data class BlockRule(
     val id: String,
@@ -18,6 +21,7 @@ data class BlockRule(
     val prefix: String = "028",
     val digits: Int = 11,
     val allowlist: Set<String> = emptySet(),
+    val prefixAllowlist: Set<String> = emptySet(),
 ) {
     fun toMap(): Map<String, Any?> = hashMapOf<String, Any?>(
         "id" to id,
@@ -26,6 +30,7 @@ data class BlockRule(
         "prefix" to prefix,
         "digits" to digits,
         "allowlist" to allowlist.toList(),
+        "prefixAllowlist" to prefixAllowlist.toList(),
     )
 }
 
@@ -55,6 +60,7 @@ object RuleStore {
         val raw = prefs(context).getString(KEY_RULES, null)
         if (raw == null || raw.isBlank()) return defaultRules()
         val result = ArrayList<BlockRule>()
+        var sawWhitelistField = false
         try {
             val array = JSONArray(raw)
             for (index in 0 until array.length()) {
@@ -72,6 +78,16 @@ object RuleStore {
                         if (s.isNotBlank()) allow.add(s)
                     }
                 }
+                if (item.has("prefixAllowlist")) sawWhitelistField = true
+                val prefixAllow = mutableSetOf<String>()
+                val prefixArray = item.optJSONArray("prefixAllowlist")
+                if (prefixArray != null) {
+                    for (i in 0 until prefixArray.length()) {
+                        val s = prefixArray.optString(i)
+                            .filter { it in '0'..'9' }
+                        if (s.isNotEmpty()) prefixAllow.add(s)
+                    }
+                }
                 result.add(
                     BlockRule(
                         id = if (id.isNotBlank()) id else index.toString(),
@@ -80,13 +96,29 @@ object RuleStore {
                         prefix = prefix.filter { it in '0'..'9' }.take(6),
                         digits = digits,
                         allowlist = allow,
+                        prefixAllowlist = prefixAllow,
                     ),
                 )
             }
         } catch (_: Exception) {
             return defaultRules()
         }
-        return if (result.isNotEmpty()) result else defaultRules()
+        if (result.isEmpty()) return defaultRules()
+        // Migration: dữ liệu cũ chưa có trường prefixAllowlist thì tự thêm
+        // whitelist mặc định cho quy tắc 028/11 số.
+        if (!sawWhitelistField) {
+            return result.map { rule ->
+                if (rule.prefix == "028" && rule.digits == 11) {
+                    rule.copy(
+                        prefixAllowlist =
+                            rule.prefixAllowlist + DEFAULT_028_PREFIX_WHITELIST,
+                    )
+                } else {
+                    rule
+                }
+            }
+        }
+        return result
     }
 
     private fun defaultRules(): List<BlockRule> = listOf(
@@ -96,6 +128,7 @@ object RuleStore {
             enabled = true,
             prefix = "028",
             digits = 11,
+            prefixAllowlist = DEFAULT_028_PREFIX_WHITELIST,
         ),
         BlockRule(
             id = "2",
@@ -119,6 +152,10 @@ object RuleStore {
                     .put(
                         "allowlist",
                         JSONArray(rule.allowlist.toList()),
+                    )
+                    .put(
+                        "prefixAllowlist",
+                        JSONArray(rule.prefixAllowlist.toList()),
                     ),
             )
         }

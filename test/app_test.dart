@@ -11,6 +11,7 @@ Map<String, Object?> _ruleMap({
   String prefix = '028',
   int digits = 11,
   List<String> allowlist = const [],
+  List<String> prefixAllowlist = const [],
 }) {
   return <String, Object?>{
     'id': id,
@@ -19,6 +20,7 @@ Map<String, Object?> _ruleMap({
     'prefix': prefix,
     'digits': digits,
     'allowlist': allowlist,
+    'prefixAllowlist': prefixAllowlist,
   };
 }
 
@@ -47,7 +49,7 @@ void main() {
 
   setUp(() {
     rules = [
-      _ruleMap(),
+      _ruleMap(prefixAllowlist: const ['02873', '028228']),
       _ruleMap(id: '2', label: '027...', prefix: '027', digits: 11, enabled: false),
     ];
     log = [
@@ -74,6 +76,7 @@ void main() {
                   'prefix': m['prefix'],
                   'digits': m['digits'],
                   'allowlist': m['allowlist'],
+                  'prefixAllowlist': m['prefixAllowlist'],
                 };
               }).toList();
               return _state(rules: rules, log: log);
@@ -131,6 +134,8 @@ void main() {
     await pumpApp(tester);
 
     expect(find.text('028 TP.HCM'), findsWidgets);
+    expect(find.text('02873…'), findsOneWidget);
+    expect(find.text('028228…'), findsOneWidget);
     expect(find.text('027...'), findsOneWidget);
     expect(find.text('Tắt'), findsOneWidget);
   });
@@ -205,5 +210,44 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('02899999999'), findsOneWidget);
+  });
+
+  testWidgets('thử số 02873 (FPT) báo không chặn vì whitelist đầu số',
+      (tester) async {
+    await pumpApp(tester);
+
+    await tester.enterText(
+      find.byKey(const Key('callGuardTestField')),
+      '02873123456',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('KHÔNG CHẶN'), findsOneWidget);
+    expect(find.textContaining('02873'), findsWidgets);
+  });
+
+  testWidgets('thêm đầu số whitelist qua dialog không crash', (tester) async {
+    await pumpApp(tester);
+
+    await tester.tap(find.text('Thêm whitelist').first);
+    await tester.pumpAndSettle();
+
+    final dialogFields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    expect(dialogFields, findsOneWidget);
+    await tester.enterText(dialogFields, '02877');
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Thêm'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('02877…'), findsOneWidget);
   });
 }

@@ -11,6 +11,7 @@
 - **Chặn trước khi đổ chuông** bằng `CallScreeningService` chuẩn của Android (không phải app "nghe máy hộ").
 - Quy tắc chỉnh sửa được: tiền tố (`028`), số chữ số (`11`), bật/tắt nhanh.
 - **Danh sách ngoại lệ**: thêm số cố định 028 thật để không chặn nhầm.
+- **Whitelist đầu số**: miễn chặn mọi số bắt đầu bằng đầu số của nhà mạng, ví dụ `02873` (FPT), `028228` (Viettel).
 - **Nhật ký chặn**: lưu 100 cuộc gọi gần nhất (số, thời gian), xoá được.
 - **Màn hình thử số**: nhập số để xem trước có bị chặn hay không.
 - Chuẩn hoá số thông minh: `028 1234 5678`, `028.1234.5678`, `+84 28 1234 5678`, `0084 28 1234 5678`, `842812345678` đều được hiểu là `02812345678`.
@@ -29,6 +30,7 @@ SpamRules.normalize()  →  bỏ khoảng trắng, đổi +84/0084/84 về 0...
     │
     ▼
 Bắt đầu bằng 028?  +  đúng 11 chữ số?  +  không nằm trong ngoại lệ?
++  không thuộc đầu số whitelist (ví dụ 02873, 028228)?
     │
     ├── Có  → respondToCall(disallow + reject) → cuộc gọi bị từ chối, ghi nhật ký
     └── Không → cho phép đổ chuông bình thường
@@ -110,7 +112,7 @@ Logic chuẩn hoá được kiểm thử ở cả hai phía: Dart (`test/rule_en
 - **Chỉ Android.** iOS không cho app chặn cuộc gọi theo mẫu; CallKit chỉ chặn được danh sách số cụ thể.
 - **Android 7–9** không có màn hình cấp vai trò `ROLE_CALL_SCREENING`. Service vẫn được khai báo và hoạt động tuỳ OEM; Android 10+ là chuẩn.
 - **Cuộc gọi ẩn số** (`PRESENTATION_RESTRICTED/UNKNOWN`) không được hệ thống gửi cho dịch vụ sàng lọc nên không thể chặn.
-- **Số cố định TP.HCM thật** cũng có dạng `028` + 8 số = 11 chữ số. Nếu không muốn chặn nhầm, thêm số đó vào **Số ngoại lệ**.
+- **Số cố định TP.HCM thật** cũng có dạng `028` + 8 số = 11 chữ số. Nếu không muốn chặn nhầm nhà mạng, thêm đầu số của họ vào **Đầu số whitelist** (ví dụ `02873` của FPT, `028228` của Viettel) hoặc thêm từng số vào **Số ngoại lệ**.
 - Số đã lưu trong **danh bạ** mặc định không được gửi qua dịch vụ sàng lọc (trừ khi app có quyền `READ_CONTACTS`). Đây là hành vi của Android, giúp tránh chặn nhầm người quen.
 - Một số máy Trung Quốc (Xiaomi, OPPO...) có thể cần bật "Tự khởi chạy" / bỏ tối ưu pin, dù vai trò chặn cuộc gọi thường không bị ảnh hưởng.
 - `READ_CALL_LOG` là quyền nhạy cảm. Nếu phát hành trên Google Play, bạn phải khai báo use case và được duyệt; khi cài trực tiếp (sideload) thì không cần.

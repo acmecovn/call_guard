@@ -23,22 +23,8 @@ class SpamCallScreeningService : CallScreeningService() {
         val normalized = SpamRules.normalize(raw)
         val rules = RuleStore.loadRules(this)
 
-        var matched: BlockRule? = null
-        var blocked = false
-
-        if (normalized.isNotBlank()) {
-            val enabledRules = rules.filter { it.enabled }
-            // Các quy tắc có tiền tố khớp đầu số.
-            val prefixMatches = enabledRules.filter { normalized.startsWith(it.prefix) }
-
-            if (prefixMatches.size > 0) {
-                // Ưu tiên quy tắc có đủ độ dài và không nằm trong ngoại lệ.
-                matched = prefixMatches.firstOrNull { rule ->
-                    normalized.length == rule.digits && rule.allowlist.contains(normalized) == false
-                }
-                blocked = matched != null
-            }
-        }
+        val matched = SpamRules.findBlockingRule(normalized, rules)
+        val blocked = matched != null
 
         if (blocked && matched != null) {
             RuleStore.appendLog(

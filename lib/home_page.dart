@@ -201,6 +201,39 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await _saveRules(status, rules);
   }
 
+  Future<void> _addPrefixWhitelist(
+    GuardStatus status,
+    BlockRule rule,
+  ) async {
+    // Controller do _PrefixWhitelistDialog tự quản lý, xem lưu ý ở _openRuleDialog.
+    final prefix = await showDialog<String>(
+      context: context,
+      builder: (_) => _PrefixWhitelistDialog(rule: rule),
+    );
+    if (prefix == null || !mounted) return;
+    final rules = _replaceRule(
+      <BlockRule>[...status.rules],
+      rule.copyWith(
+        prefixAllowlist: <String>{...rule.prefixAllowlist, prefix},
+      ),
+    );
+    await _saveRules(status, rules);
+  }
+
+  Future<void> _removePrefixWhitelist(
+    GuardStatus status,
+    BlockRule rule,
+    String prefix,
+  ) async {
+    final rules = _replaceRule(
+      <BlockRule>[...status.rules],
+      rule.copyWith(
+        prefixAllowlist: <String>{...rule.prefixAllowlist}..remove(prefix),
+      ),
+    );
+    await _saveRules(status, rules);
+  }
+
   Future<void> _clearLog() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -560,8 +593,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           const SizedBox(height: 6),
           Text(
             'Mỗi quy tắc kiểm tra số điện thoại đến bắt đầu bằng tiền tố '
-            'và có đúng số chữ số quy định. Các quy tắc bật sẽ được áp dụng '
-            'từ trên xuống dưới.',
+            'và có đúng số chữ số quy định. Ngoại lệ và đầu số whitelist '
+            'được ưu tiên: thuộc whitelist thì không bị chặn.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -617,6 +650,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Widget _ruleRow(ThemeData theme, GuardStatus status, BlockRule rule) {
     final exceptions = rule.allowlist.toList()..sort();
+    final prefixWhitelist = rule.prefixAllowlist.toList()..sort();
     final isEnabled = rule.enabled;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -673,7 +707,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${rule.summary} · ${exceptions.length} ngoại lệ',
+                      '${rule.summary} · ${exceptions.length} ngoại lệ · '
+                      '${prefixWhitelist.length} đầu số whitelist',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -759,6 +794,51 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ),
               ),
             ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Đầu số whitelist',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: status.supported && !_busy
+                    ? () => _addPrefixWhitelist(status, rule)
+                    : null,
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('Thêm whitelist'),
+              ),
+            ],
+          ),
+          Text(
+            'Số bắt đầu bằng đầu số này (ví dụ 02873 của FPT, '
+            '028228 của Viettel) sẽ không bị chặn dù khớp quy tắc.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (prefixWhitelist.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final prefix in prefixWhitelist)
+                  InputChip(
+                    label: Text('$prefix…'),
+                    onDeleted: status.supported && !_busy
+                        ? () =>
+                            _removePrefixWhitelist(status, rule, prefix)
+                        : null,
+                    deleteIcon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -908,6 +988,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return 'Tất cả quy tắc chặn đang tắt.';
       case CheckReason.allowlisted:
         return 'Số này nằm trong danh sách ngoại lệ của quy tắc khớp.';
+      case CheckReason.whitelistedPrefix:
+        final rule = check.matchedRule;
+        return 'Thuộc đầu số whitelist ${check.whitelistPrefix ?? ''} '
+            'của quy tắc "${rule?.label ?? rule?.prefix ?? ''}" '
+            'nên không bị chặn.';
       case CheckReason.wrongPrefix:
         return 'Không khớp tiền tố của bất kỳ quy tắc nào.';
       case CheckReason.wrongLength:
@@ -1106,8 +1191,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           const SizedBox(height: 6),
           Text(
             'Số cố định thật (TP.HCM 028, các tỉnh 027...) cũng có dạng tiền tố '
-            '+ 8 số = 11 chữ số. Nếu không muốn chặn nhầm, hãy thêm số đó vào '
-            'ngoại lệ của quy tắc tương ứng. Ứng dụng dùng '
+            '+ 8 số = 11 chữ số. Nếu không muốn chặn nhầm nhà mạng, hãy thêm '
+            'đầu số của họ vào whitelist (ví dụ 02873 của FPT, 028228 của '
+            'Viettel) hoặc thêm từng số vào ngoại lệ. Ứng dụng dùng '
             'CallScreeningService của Android, không chạy nền và không đọc '
             'nội dung cuộc gọi. Cuộc gọi đi không bị ảnh hưởng.',
             style: theme.textTheme.bodySmall?.copyWith(
@@ -1308,6 +1394,100 @@ class _ExceptionDialogState extends State<_ExceptionDialog> {
             decoration: const InputDecoration(
               labelText: 'Số được phép gọi đến',
               helperText: 'Khớp đúng số sau khi bỏ khoảng trắng',
+            ),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _error!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Huỷ'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Thêm')),
+      ],
+    );
+  }
+}
+
+/// Dialog thêm đầu số whitelist cho một quy tắc. Tự sở hữu
+/// TextEditingController, xem lưu ý ở [_RuleDialog].
+class _PrefixWhitelistDialog extends StatefulWidget {
+  const _PrefixWhitelistDialog({required this.rule});
+
+  final BlockRule rule;
+
+  @override
+  State<_PrefixWhitelistDialog> createState() => _PrefixWhitelistDialogState();
+}
+
+class _PrefixWhitelistDialogState extends State<_PrefixWhitelistDialog> {
+  final TextEditingController _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final digits = _controller.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      setState(() => _error = 'Nhập đầu số hợp lệ, ví dụ 02873.');
+      return;
+    }
+    if (!digits.startsWith(widget.rule.prefix)) {
+      setState(
+        () => _error = 'Đầu số phải bắt đầu bằng ${widget.rule.prefix}.',
+      );
+      return;
+    }
+    if (digits.length > widget.rule.digits) {
+      setState(
+        () => _error =
+            'Đầu số không dài hơn ${widget.rule.digits} chữ số của quy tắc.',
+      );
+      return;
+    }
+    if (widget.rule.prefixAllowlist.contains(digits)) {
+      setState(() => _error = 'Đầu số này đã có trong whitelist.');
+      return;
+    }
+    Navigator.of(context).pop(digits);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Thêm whitelist cho "${widget.rule.label}"'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            maxLength: 11,
+            decoration: InputDecoration(
+              labelText: 'Đầu số được phép',
+              helperText:
+                  'Ví dụ: 02873 (FPT), 028228 (Viettel) — '
+                  'phải bắt đầu bằng ${widget.rule.prefix}',
+              counterText: '',
             ),
           ),
           if (_error != null)

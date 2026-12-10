@@ -7,6 +7,7 @@ class BlockRule {
     required this.prefix,
     required this.digits,
     this.allowlist = const <String>{},
+    this.prefixAllowlist = const <String>{},
   });
 
   factory BlockRule.fromMap(Map<Object?, Object?> map) {
@@ -15,6 +16,18 @@ class BlockRule {
     if (rawList is List) {
       for (final item in rawList) {
         if (item is String && item.isNotEmpty) rawAllow.add(item);
+      }
+    }
+    // Whitelist đầu số: chỉ giữ chữ số, bỏ qua phần tử rỗng.
+    // Thiếu trường này (dữ liệu cũ) thì mặc định rỗng.
+    final rawPrefixAllow = <String>{};
+    final rawPrefixList = map['prefixAllowlist'];
+    if (rawPrefixList is List) {
+      for (final item in rawPrefixList) {
+        if (item is String) {
+          final digitsOnly = item.replaceAll(RegExp(r'[^0-9]'), '');
+          if (digitsOnly.isNotEmpty) rawPrefixAllow.add(digitsOnly);
+        }
       }
     }
     return BlockRule(
@@ -30,6 +43,7 @@ class BlockRule {
           : '028',
       digits: ((map['digits'] as num?)?.toInt() ?? 11).clamp(2, 15),
       allowlist: rawAllow,
+      prefixAllowlist: rawPrefixAllow,
     );
   }
 
@@ -46,6 +60,11 @@ class BlockRule {
   /// Các số (đã chuẩn hoá) không bao giờ bị chặn bởi quy tắc này.
   final Set<String> allowlist;
 
+  /// Whitelist theo đầu số, ví dụ `02873` (FPT): mọi số bắt đầu bằng
+  /// một trong các đầu số này đều không bị chặn, dù khớp quy tắc.
+  /// Whitelist được ưu tiên hơn quy tắc chặn.
+  final Set<String> prefixAllowlist;
+
   String get summary => '$prefix · $digits chữ số';
 
   BlockRule copyWith({
@@ -55,6 +74,7 @@ class BlockRule {
     String? prefix,
     int? digits,
     Set<String>? allowlist,
+    Set<String>? prefixAllowlist,
   }) {
     return BlockRule(
       id: id ?? this.id,
@@ -63,11 +83,13 @@ class BlockRule {
       prefix: prefix ?? this.prefix,
       digits: digits ?? this.digits,
       allowlist: allowlist ?? this.allowlist,
+      prefixAllowlist: prefixAllowlist ?? this.prefixAllowlist,
     );
   }
 
   Map<String, Object?> toMap() {
     final sorted = allowlist.toList()..sort();
+    final sortedPrefixes = prefixAllowlist.toList()..sort();
     return <String, Object?>{
       'id': id,
       'label': label,
@@ -75,6 +97,7 @@ class BlockRule {
       'prefix': prefix,
       'digits': digits,
       'allowlist': sorted,
+      'prefixAllowlist': sortedPrefixes,
     };
   }
 
@@ -88,11 +111,19 @@ class BlockRule {
           enabled == other.enabled &&
           prefix == other.prefix &&
           digits == other.digits &&
-          allowlist == other.allowlist;
+          allowlist == other.allowlist &&
+          prefixAllowlist == other.prefixAllowlist;
 
   @override
-  int get hashCode =>
-      Object.hash(id, label, enabled, prefix, digits, allowlist);
+  int get hashCode => Object.hash(
+        id,
+        label,
+        enabled,
+        prefix,
+        digits,
+        allowlist,
+        prefixAllowlist,
+      );
 }
 
 /// Tập hợp các quy tắc, dùng để đánh giá một số điện thoại.
@@ -131,6 +162,7 @@ enum CheckReason {
   empty,
   disabled,
   allowlisted,
+  whitelistedPrefix,
   wrongPrefix,
   wrongLength,
   noRules,
@@ -143,6 +175,7 @@ class NumberCheck {
     required this.blocked,
     required this.reason,
     this.matchedRule,
+    this.whitelistPrefix,
   });
 
   final String raw;
@@ -155,12 +188,17 @@ class NumberCheck {
   /// Quy tắc đã khớp (null nếu không chặn).
   final BlockRule? matchedRule;
 
+  /// Đầu số whitelist đã khớp, ví dụ `02873` (chỉ khi không bị chặn
+  /// vì whitelist đầu số).
+  final String? whitelistPrefix;
+
   int get digitCount => normalized.length;
 
   NumberCheck copyWith({
     bool? blocked,
     CheckReason? reason,
     BlockRule? matchedRule,
+    String? whitelistPrefix,
   }) {
     return NumberCheck(
       raw: raw,
@@ -168,6 +206,7 @@ class NumberCheck {
       blocked: blocked ?? this.blocked,
       reason: reason ?? this.reason,
       matchedRule: matchedRule ?? this.matchedRule,
+      whitelistPrefix: whitelistPrefix ?? this.whitelistPrefix,
     );
   }
 }
@@ -219,13 +258,36 @@ NumberCheck evaluateNumber(String raw, List<BlockRule> rules) {
     return base.copyWith(reason: CheckReason.wrongPrefix);
   }
 
-  // Trung ưu tiên: quy tắc có đủ độ dài và không nằm ngoại lệ.
+  // Lượt 1 — whitelist được ưu tiên hơn chặn: nếu số thuộc ngoại lệ
+  // (đúng số) hoặc đầu số whitelist của BẤT KỲ quy tắc khớp nào
+  // (đúng tiền tố + đúng độ dài) thì không chặn.
   for (final rule in prefixMatches) {
     if (normalized.length != rule.digits) continue;
     if (rule.allowlist.contains(normalized)) {
-      return base.copyWith(reason: CheckReason.allowlisted);
+      return base.copyWith(
+        reason: CheckReason.allowlisted,
+        matchedRule: rule,
+      );
     }
-    return base.copyWith(blocked: true, reason: CheckReason.blocked, matchedRule: rule);
+    for (final whitelistPrefix in rule.prefixAllowlist) {
+      if (normalized.startsWith(whitelistPrefix)) {
+        return base.copyWith(
+          reason: CheckReason.whitelistedPrefix,
+          matchedRule: rule,
+          whitelistPrefix: whitelistPrefix,
+        );
+      }
+    }
+  }
+
+  // Lượt 2 — quy tắc đầu tiên có đủ độ dài sẽ chặn cuộc gọi.
+  for (final rule in prefixMatches) {
+    if (normalized.length != rule.digits) continue;
+    return base.copyWith(
+      blocked: true,
+      reason: CheckReason.blocked,
+      matchedRule: rule,
+    );
   }
 
   // Có quy tắc khớp tiền tố nhưng sai độ dài.
